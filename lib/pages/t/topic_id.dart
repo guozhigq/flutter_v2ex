@@ -1514,10 +1514,10 @@ class _TopicDetailState extends State<TopicDetail> with WidgetsBindingObserver {
   }
 
   Widget showLoading() {
-    return Center(
+    return const Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
-        children: const [
+        children: [
           CircularProgressIndicator(
             strokeWidth: 3,
           ),

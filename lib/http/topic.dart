@@ -6,6 +6,7 @@ import 'package:html/dom.dart' as dom;
 import 'package:flutter/material.dart';
 import 'package:flutter_v2ex/http/init.dart';
 import 'package:flutter_v2ex/utils/utils.dart';
+import 'package:flutter_v2ex/utils/logger.dart';
 import 'package:flutter_v2ex/utils/string.dart'; // 常量
 import 'package:flutter_v2ex/utils/storage.dart'; // 本地存储
 // import 'package:dio_http_cache/dio_http_cache.dart'; // dio缓存
@@ -16,6 +17,38 @@ import 'package:flutter_v2ex/models/web/item_topic_reply.dart'; // 主题回复
 import 'package:flutter_v2ex/models/web/item_topic_subtle.dart'; // 主题附言
 
 class TopicWebApi {
+  @visibleForTesting
+  static int? parseReplyCount(dom.Element replyBox) {
+    final header = StringBuffer();
+
+    bool collectHeader(dom.Node node) {
+      if (node is dom.Element) {
+        if (node.localName == 'div' &&
+            node.classes.contains('cell') &&
+            node.id.startsWith('r_')) {
+          return false;
+        }
+        if (node.localName == 'script' || node.localName == 'style') {
+          return true;
+        }
+        header.write(' ');
+      } else if (node is dom.Text) {
+        header.write(node.data);
+      }
+      for (final child in node.nodes) {
+        if (!collectHeader(child)) return false;
+      }
+      if (node is dom.Element) header.write(' ');
+      return true;
+    }
+
+    collectHeader(replyBox);
+    final match = RegExp(r'(?<![\d,，])(\d+(?:[,，]\d{3})*)(?![\d,，])\s*条\s*回复')
+        .firstMatch(header.toString());
+    if (match == null) return null;
+    return int.tryParse(match.group(1)!.replaceAll(RegExp(r'[,，]'), ''));
+  }
+
   // 获取帖子详情及下面的评论信息
   static Future<TopicDetailModel> getTopicDetail(String topicId, int p,
       {bool silent = false}) async {
@@ -234,16 +267,15 @@ class TopicWebApi {
           wrapperContent.querySelector('div.box[id="Replies"]');
 
       if (replyBoxDom != null) {
+        final replyCount = parseReplyCount(replyBoxDom);
+        if (replyCount == null) {
+          logDebug('Unable to parse reply count for topic $topicId');
+        } else {
+          detailModel.replyCount = replyCount;
+        }
+
         final replyInfoCell = replyBoxDom.querySelector('div.cell');
         if (replyInfoCell != null) {
-          final replyInfoSpan = replyInfoCell.querySelector('span');
-          if (replyInfoSpan != null) {
-            final replyCountText = replyInfoSpan.text
-                .replaceAll(RegExp(r"\s+"), "")
-                .split('条回复')[0];
-            detailModel.replyCount = int.tryParse(replyCountText) ?? 0;
-          }
-
           int? extractTotalPage(dom.Element? scope) {
             if (scope == null) {
               return null;
@@ -334,8 +366,8 @@ class TopicWebApi {
           }
 
           /// 楼层
-          replyItem.floorNumber =
-              int.parse(mainContentEl.querySelector('div.fr > span')!.text);
+          replyItem.floorNumber = int.parse(
+              mainContentEl.querySelector('div.fr > span')?.text ?? '0');
 
           /// 评论内容
           var contentDom = mainContentEl.querySelector('div.reply_content')!;
